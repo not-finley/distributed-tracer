@@ -1,0 +1,10 @@
+[package]
+name = "tracer"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+glam = { workspace = true, features = ["serde"] } # <-- Add features = ["serde"]
+serde = { workspace = true }
+rayon = { workspace = true }
+rand = "0.10.2"

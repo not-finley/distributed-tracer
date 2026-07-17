@@ -1,0 +1,15 @@
+[package]
+name = "worker"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# Pulls in your local shared core math and chunk logic
+tracer = { path = "../../libs/tracer" }
+
+# Inherited from your workspace root configuration
+tokio = { workspace = true }
+serde = { workspace = true }
+
+# HTTP client library for downloading tasks and submitting pixel arrays
+reqwest = { version = "0.12", features = ["json"] }

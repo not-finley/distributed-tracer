@@ -1,0 +1,19 @@
+[workspace]
+members = [
+    "libs/tracer",
+    "member_apps/coordinator",
+    "member_apps/worker"
+]
+resolver = "2"
+
+[workspace.dependencies]
+# Core math & serialization
+glam = "0.29"          # Fast, game-ready 3D math (Vec3, Mat4)
+serde = { version = "1.0", features = ["derive"] }
+bincode = "1.3"        # Compact binary serializer for network packets
+rayon = "1.10"         # Instant CPU multi-threading for chunks
+
+# Frontend & Network communication
+axum = "0.7"           # Modern web framework for the frontend API
+tokio = { version = "1.0", features = ["full"] }
+tower-http = { version = "0.5", features = ["cors"] } # For web frontends
