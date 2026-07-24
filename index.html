@@ -1,0 +1,874 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Distributed Ray Tracer Studio</title>
+    <style>
+        :root {
+            --bg-color: #0d0e11;
+            --panel-bg: #16181d;
+            --panel-border: #262931;
+            --accent-green: #04d361;
+            --accent-blue: #00bfff;
+            --accent-red: #ff4757;
+            --text-main: #f0f2f5;
+            --text-muted: #8d929d;
+            --input-bg: #0f1013;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            margin: 0;
+            padding: 1.5rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .container {
+            max-width: 1400px;
+            width: 100%;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.5rem;
+            border-bottom: 1px solid var(--panel-border);
+            padding-bottom: 1rem;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 1.6rem;
+            color: var(--accent-green);
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .status-badge {
+            font-size: 0.8rem;
+            padding: 0.25rem 0.6rem;
+            border-radius: 20px;
+            text-transform: uppercase;
+            font-weight: bold;
+            background: rgba(255, 187, 0, 0.15);
+            color: #ffbb00;
+            border: 1px solid rgba(255, 187, 0, 0.3);
+        }
+
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: 1fr 420px;
+            gap: 1.5rem;
+        }
+
+        .viewports-container {
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+        }
+
+        .viewport-card {
+            background: var(--panel-bg);
+            padding: 1rem;
+            border-radius: 10px;
+            border: 1px solid var(--panel-border);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .viewport-header {
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 0.75rem;
+            font-weight: 600;
+        }
+
+        canvas {
+            border-radius: 6px;
+            background: #000;
+            max-width: 100%;
+            height: auto;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+        }
+
+        /* Sidebar Panels */
+        .sidebar {
+            display: flex;
+            flex-direction: column;
+            gap: 1.25rem;
+        }
+
+        .panel {
+            background: var(--panel-bg);
+            padding: 1.25rem;
+            border-radius: 10px;
+            border: 1px solid var(--panel-border);
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+            margin-bottom: 1rem;
+        }
+
+        .stat-box {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .stat-label {
+            font-size: 0.75rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .stat-value {
+            font-size: 1.3rem;
+            font-weight: bold;
+            margin-top: 0.2rem;
+        }
+
+        .progress-container {
+            background: var(--input-bg);
+            border-radius: 999px;
+            height: 8px;
+            width: 100%;
+            margin-top: 0.5rem;
+            overflow: hidden;
+            border: 1px solid var(--panel-border);
+        }
+
+        .progress-bar {
+            background: var(--accent-green);
+            height: 100%;
+            width: 0%;
+            transition: width 0.2s ease;
+        }
+
+        /* Tabs Navigation */
+        .tab-buttons {
+            display: flex;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+            border-bottom: 1px solid var(--panel-border);
+            padding-bottom: 0.5rem;
+        }
+
+        .tab-btn {
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            padding: 0.5rem 0.8rem;
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+            border-radius: 6px;
+            transition: all 0.2s;
+        }
+
+        .tab-btn.active {
+            background: var(--input-bg);
+            color: var(--accent-green);
+            border: 1px solid var(--panel-border);
+        }
+
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+
+        /* Control Rows */
+        .control-row { margin-bottom: 1rem; }
+        .control-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 0.35rem;
+            font-size: 0.85rem;
+            color: var(--text-main);
+        }
+
+        .control-inputs {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .control-inputs input[type="range"] {
+            flex: 1;
+            accent-color: var(--accent-green);
+        }
+
+        .control-inputs input[type="number"], .input-field {
+            width: 70px;
+            background: var(--input-bg);
+            border: 1px solid var(--panel-border);
+            color: #fff;
+            padding: 5px 8px;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 0.85rem;
+            text-align: right;
+        }
+
+        .control-inputs input[type="number"]:focus, .input-field:focus {
+            outline: 1px solid var(--accent-green);
+        }
+
+        /* Scene Editor Object Card */
+        .object-card {
+            background: var(--input-bg);
+            border: 1px solid var(--panel-border);
+            border-radius: 8px;
+            padding: 0.85rem;
+            margin-bottom: 0.85rem;
+        }
+
+        .object-title {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-weight: bold;
+            font-size: 0.85rem;
+            color: var(--accent-blue);
+            margin-bottom: 0.6rem;
+        }
+
+        .vec3-inputs {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 0.4rem;
+        }
+
+        .vec3-inputs input {
+            width: 100%;
+            text-align: center;
+        }
+
+        .btn {
+            background: var(--accent-green);
+            color: #000;
+            border: none;
+            padding: 0.6rem 1rem;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: opacity 0.2s;
+            width: 100%;
+        }
+
+        .btn:hover { opacity: 0.9; }
+        .btn-danger { background: var(--accent-red); color: #fff; }
+        .btn-secondary { background: var(--panel-border); color: var(--text-main); }
+
+        .btn-group {
+            display: flex;
+            gap: 0.5rem;
+            margin-top: 1rem;
+        }
+
+        .add-obj-bar {
+            display: flex;
+            gap: 0.5rem;
+            margin-top: 0.5rem;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>Distributed Ray Tracer Studio</h1>
+        <div id="statusBadge" class="status-badge">Waiting</div>
+    </header>
+
+    <div class="dashboard-grid">
+        <!-- Canvas Viewports -->
+        <div class="viewports-container">
+            <div class="viewport-card">
+                <div class="viewport-header">
+                    <span>Raytraced Output</span>
+                    <span id="renderResTxt">800 x 600</span>
+                </div>
+                <canvas id="renderCanvas" width="800" height="600"></canvas>
+            </div>
+
+            <div class="viewport-card">
+                <div class="viewport-header">
+                    <span>Instant 3D Scene Preview</span>
+                    <span>Wireframe View</span>
+                </div>
+                <canvas id="previewCanvas" width="800" height="600"></canvas>
+            </div>
+        </div>
+
+        <!-- Right Side Panel -->
+        <div class="sidebar">
+            <div class="panel">
+                <div class="stats-grid">
+                    <div class="stat-box">
+                        <div class="stat-label">Progress</div>
+                        <div class="stat-value" id="progressTxt">0%</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-label">Chunks</div>
+                        <div class="stat-value" id="chunksTxt">0 / 0</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-label">Elapsed Time</div>
+                        <div class="stat-value" id="totalTimeTxt">0.0s</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-label">Avg/Chunk</div>
+                        <div class="stat-value" id="avgTimeTxt">0ms</div>
+                    </div>
+                </div>
+                <div class="progress-container">
+                    <div class="progress-bar" id="progressBar"></div>
+                </div>
+
+                <div class="btn-group">
+                    <button class="btn" onclick="controlCluster('start')">Start Render</button>
+                    <button class="btn btn-danger" onclick="controlCluster('pause')">Pause</button>
+                </div>
+            </div>
+
+            <!-- Editor Controls Panel -->
+            <div class="panel">
+                <div class="tab-buttons">
+                    <button class="tab-btn active" onclick="switchTab('cameraTab')">Camera & Engine</button>
+                    <button class="tab-btn" onclick="switchTab('sceneTab')">Scene Objects</button>
+                </div>
+
+                <!-- Tab 1: Camera Controls -->
+                <div id="cameraTab" class="tab-content active">
+                    <div class="control-row">
+                        <div class="control-header"><span>Camera X Position</span></div>
+                        <div class="control-inputs">
+                            <input type="range" id="camXSlider" min="-5" max="5" step="0.1" value="0.0">
+                            <input type="number" id="camXNum" step="0.1" value="0.0">
+                        </div>
+                    </div>
+
+                    <div class="control-row">
+                        <div class="control-header"><span>Camera Y Position</span></div>
+                        <div class="control-inputs">
+                            <input type="range" id="camYSlider" min="-3" max="5" step="0.1" value="0.0">
+                            <input type="number" id="camYNum" step="0.1" value="0.0">
+                        </div>
+                    </div>
+
+                    <div class="control-row">
+                        <div class="control-header"><span>Camera Z Position</span></div>
+                        <div class="control-inputs">
+                            <input type="range" id="camZSlider" min="-1" max="10" step="0.1" value="0.0">
+                            <input type="number" id="camZNum" step="0.1" value="0.0">
+                        </div>
+                    </div>
+
+                    <div class="control-row">
+                        <div class="control-header"><span>Field of View</span></div>
+                        <div class="control-inputs">
+                            <input type="range" id="camFovSlider" min="10" max="110" step="1" value="40">
+                            <input type="number" id="camFovNum" value="40">
+                        </div>
+                    </div>
+
+                    <div class="control-row" style="margin-top: 1rem; border-top: 1px solid var(--panel-border); padding-top: 1rem;">
+                        <div class="control-header"><span style="color: var(--accent-green);">Samples Per Pixel</span></div>
+                        <div class="control-inputs">
+                            <input type="range" id="samplesSlider" min="1" max="500" step="1" value="15">
+                            <input type="number" id="samplesNum" value="15">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tab 2: Scene Objects Editor -->
+                <div id="sceneTab" class="tab-content">
+                    <div id="objectsList" style="max-height: 380px; overflow-y: auto; padding-right: 4px;">
+                        <!-- Dynamic Object Cards Inserted Here -->
+                    </div>
+
+                    <div class="add-obj-bar">
+                        <button class="btn btn-secondary" onclick="addNewObject('sphere')">+ Sphere</button>
+                        <button class="btn btn-secondary" onclick="addNewObject('triangle')">+ Triangle</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const host = 'http://127.0.0.1:3000';
+    const canvas = document.getElementById('renderCanvas');
+    const ctx = canvas.getContext('2d');
+    const imgData = ctx.createImageData(800, 600);
+
+    const previewCanvas = document.getElementById('previewCanvas');
+    const pCtx = previewCanvas.getContext('2d');
+
+    let currentX = 0.0, currentY = 0.0, currentZ = 0.0; 
+    let currentFov = 40, samplesPerPixel = 15;
+    let sceneObjects = [];
+
+    // Math Helpers
+    const vecSubtract = (v1, v2) => ({ x: v1.x - v2.x, y: v1.y - v2.y, z: v1.z - v2.z });
+    const vecNormalize = (v) => {
+        const len = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+        return len === 0 ? v : { x: v.x / len, y: v.y / len, z: v.z / len };
+    };
+    const vecCross = (v1, v2) => ({
+        x: v1.y * v2.z - v1.z * v2.y,
+        y: v1.z * v2.x - v1.x * v2.z,
+        z: v1.x * v2.y - v1.y * v2.x
+    });
+    const vecDot = (v1, v2) => v1.x * v2.x + v1.y * v2.y + v1.z * v2.z;
+
+    function extractMaterialColor(mat) {
+        if (!mat) return [200, 200, 200];
+        let albedo = [0.8, 0.8, 0.8];
+        
+        // Support internally tagged material: { type: "matte", albedo: [...] }
+        if (mat.albedo) {
+            albedo = mat.albedo;
+        } 
+        // Support externally tagged material fallback: { Matte: { albedo: [...] } }
+        else if (typeof mat === 'object') {
+            const matType = Object.keys(mat)[0];
+            const matData = mat[matType];
+            if (matData && matData.albedo) albedo = matData.albedo;
+            else if (matType === 'Dielectric' || mat.type === 'dielectric') return [220, 240, 255];
+        }
+
+        return [
+            Math.round(albedo[0] * 255),
+            Math.round(albedo[1] * 255),
+            Math.round(albedo[2] * 255)
+        ];
+    }
+
+    function switchTab(tabId) {
+        document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+        document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
+        
+        event.target.classList.add('active');
+        document.getElementById(tabId).classList.add('active');
+    }
+
+    async function fetchScene() {
+        try {
+            const res = await fetch(`${host}/api/scene`);
+            if (res.ok) {
+                sceneObjects = await res.json();
+                renderSceneUI();
+                drawWireframePreview();
+            }
+        } catch (e) { console.error("Failed fetching scene:", e); }
+    }
+
+    async function syncSceneToBackend() {
+        const payload = JSON.stringify(sceneObjects);
+        console.log("Sending scene payload to backend:", payload);
+
+        try {
+            const res = await fetch(`${host}/api/scene`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: payload
+            });
+
+            if (!res.ok) {
+                const errorText = await res.text();
+                console.error(`Backend returned HTTP ${res.status}:`, errorText);
+                alert(`Failed to sync scene! HTTP ${res.status}: ${errorText}`);
+            } else {
+                console.log("Scene successfully updated on backend.");
+                drawWireframePreview();
+            }
+        } catch (e) { 
+            console.error("Failed updating backend scene:", e); 
+        }
+    }
+
+    // Helper with fallback logging
+    function getObjectData(obj) {
+        if (!obj) {
+            console.error("getObjectData received undefined or null object!");
+            return null;
+        }
+        return obj;
+    }
+    function renderSceneUI() {
+        const container = document.getElementById('objectsList');
+        container.innerHTML = '';
+
+        sceneObjects.forEach((obj, idx) => {
+            // Detect shape type normalized from backend
+            const shapeType = obj.shape ? obj.shape.toLowerCase() : '';
+            const color = extractMaterialColor(obj.material);
+            const colorHex = '#' + color.map(x => x.toString(16).padStart(2, '0')).join('');
+
+            const card = document.createElement('div');
+            card.className = 'object-card';
+
+            if (shapeType === "sphere") {
+                card.innerHTML = `
+                    <div class="object-title">
+                        <span>Sphere #${idx + 1}</span>
+                        <button class="btn btn-danger" style="padding: 2px 6px; font-size: 0.75rem; width: auto;" onclick="deleteObject(${idx})">Delete</button>
+                    </div>
+                    <div style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 2px;">Center (X, Y, Z)</div>
+                    <div class="vec3-inputs">
+                        <input class="input-field" type="number" step="0.1" value="${obj.center[0]}" onchange="updateObjVal(${idx}, 'center', 0, this.value)">
+                        <input class="input-field" type="number" step="0.1" value="${obj.center[1]}" onchange="updateObjVal(${idx}, 'center', 1, this.value)">
+                        <input class="input-field" type="number" step="0.1" value="${obj.center[2]}" onchange="updateObjVal(${idx}, 'center', 2, this.value)">
+                    </div>
+                    <div style="display: flex; gap: 0.5rem; margin-top: 0.5rem; align-items: center;">
+                        <span style="font-size: 0.75rem; color: var(--text-muted);">Radius:</span>
+                        <input class="input-field" type="number" step="0.1" value="${obj.radius}" style="width: 60px;" onchange="updateObjVal(${idx}, 'radius', null, this.value)">
+                        <span style="font-size: 0.75rem; color: var(--text-muted); margin-left: auto;">Color:</span>
+                        <input type="color" value="${colorHex}" onchange="updateObjColor(${idx}, this.value)">
+                    </div>
+                `;
+            } else if (shapeType === "triangle") {
+                card.innerHTML = `
+                    <div class="object-title">
+                        <span>Triangle #${idx + 1}</span>
+                        <button class="btn btn-danger" style="padding: 2px 6px; font-size: 0.75rem; width: auto;" onclick="deleteObject(${idx})">Delete</button>
+                    </div>
+                    <div style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 2px;">Vertex 0 (X, Y, Z)</div>
+                    <div class="vec3-inputs">
+                        <input class="input-field" type="number" step="0.1" value="${obj.v0[0]}" onchange="updateObjVal(${idx}, 'v0', 0, this.value)">
+                        <input class="input-field" type="number" step="0.1" value="${obj.v0[1]}" onchange="updateObjVal(${idx}, 'v0', 1, this.value)">
+                        <input class="input-field" type="number" step="0.1" value="${obj.v0[2]}" onchange="updateObjVal(${idx}, 'v0', 2, this.value)">
+                    </div>
+                    <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.4rem; margin-bottom: 2px;">Vertex 1 (X, Y, Z)</div>
+                    <div class="vec3-inputs">
+                        <input class="input-field" type="number" step="0.1" value="${obj.v1[0]}" onchange="updateObjVal(${idx}, 'v1', 0, this.value)">
+                        <input class="input-field" type="number" step="0.1" value="${obj.v1[1]}" onchange="updateObjVal(${idx}, 'v1', 1, this.value)">
+                        <input class="input-field" type="number" step="0.1" value="${obj.v1[2]}" onchange="updateObjVal(${idx}, 'v1', 2, this.value)">
+                    </div>
+                    <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.4rem; margin-bottom: 2px;">Vertex 2 (X, Y, Z)</div>
+                    <div class="vec3-inputs">
+                        <input class="input-field" type="number" step="0.1" value="${obj.v2[0]}" onchange="updateObjVal(${idx}, 'v2', 0, this.value)">
+                        <input class="input-field" type="number" step="0.1" value="${obj.v2[1]}" onchange="updateObjVal(${idx}, 'v2', 1, this.value)">
+                        <input class="input-field" type="number" step="0.1" value="${obj.v2[2]}" onchange="updateObjVal(${idx}, 'v2', 2, this.value)">
+                    </div>
+                    <div style="display: flex; gap: 0.5rem; margin-top: 0.5rem; align-items: center; justify-content: flex-end;">
+                        <span style="font-size: 0.75rem; color: var(--text-muted);">Color:</span>
+                        <input type="color" value="${colorHex}" onchange="updateObjColor(${idx}, this.value)">
+                    </div>
+                `;
+            }
+            container.appendChild(card);
+        });
+    }
+
+    function updateObjVal(objIdx, key, subIdx, val) {
+        const data = getObjectData(sceneObjects[objIdx]);
+        if (!data) return;
+
+        if (subIdx !== null) {
+            data[key][subIdx] = parseFloat(val);
+        } else {
+            data[key] = parseFloat(val);
+        }
+        syncSceneToBackend();
+    }
+
+    function updateObjColor(objIdx, hexVal) {
+        const r = parseInt(hexVal.substr(1, 2), 16) / 255;
+        const g = parseInt(hexVal.substr(3, 2), 16) / 255;
+        const b = parseInt(hexVal.substr(5, 2), 16) / 255;
+        
+        const data = getObjectData(sceneObjects[objIdx]);
+        if (!data) return;
+
+        // Use internal tag "type": "matte"
+        data.material = { type: "matte", albedo: [r, g, b] };
+        
+        renderSceneUI();
+        syncSceneToBackend();
+    }
+
+    function addNewObject(type) {
+        console.log(`Adding new object of type: ${type}`);
+        if (type === 'sphere') {
+            sceneObjects.push({
+                shape: 'sphere',
+                center: [0.0, 0.5, -1.5],
+                radius: 0.3,
+                material: { type: 'matte', albedo: [0.9, 0.2, 0.2] }
+            });
+        } else if (type === 'triangle') {
+            sceneObjects.push({
+                shape: 'triangle',
+                v0: [-0.3, 0.0, -1.2],
+                v1: [0.3, 0.0, -1.2],
+                v2: [0.0, 0.6, -1.2],
+                material: { type: 'matte', albedo: [0.2, 0.8, 0.3] }
+            });
+        }
+        renderSceneUI();
+        syncSceneToBackend();
+    }
+    function deleteObject(idx) {
+        console.log(`Deleting object index #${idx}`);
+        sceneObjects.splice(idx, 1);
+        renderSceneUI();
+        syncSceneToBackend();
+    }
+
+    // Modernized Preview Drawing Code with Distance-based Sorting
+    function drawWireframePreview() {
+        pCtx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
+        if (!sceneObjects || sceneObjects.length === 0) return;
+
+        const lookfrom = { x: parseFloat(currentX), y: parseFloat(currentY), z: parseFloat(currentZ) };
+        const lookat = { x: 0.0, y: 0.0, z: -1.0 }; 
+        const vup = { x: 0.0, y: 1.0, z: 0.0 };
+
+        const forward = vecNormalize(vecSubtract(lookat, lookfrom));
+        const w = { x: -forward.x, y: -forward.y, z: -forward.z };
+        const u = vecNormalize(vecCross(vup, w));
+        const v = vecCross(w, u);
+
+        const fovRad = (currentFov * Math.PI) / 180;
+        const hFactor = Math.tan(fovRad / 2);
+        const aspect = previewCanvas.width / previewCanvas.height;
+
+        const halfW = previewCanvas.width / 2;
+        const halfH = previewCanvas.height / 2;
+
+        function project3DPoint(pt) {
+            const rel = vecSubtract(pt, lookfrom);
+            const depth = vecDot(rel, forward); 
+            const clampedDepth = Math.max(depth, 0.05);
+
+            const camX = vecDot(rel, u);
+            const camY = vecDot(rel, v);
+
+            const screenX = halfW + (camX / (clampedDepth * hFactor)) * halfW;
+            const screenY = halfH - (camY / (clampedDepth * hFactor / aspect)) * halfH;
+            
+            return { x: screenX, y: screenY, depth: depth };
+        }
+
+        const renderQueue = [];
+        const lightDir = vecNormalize({ x: 1, y: 2, z: 1 });
+
+        for (const obj of sceneObjects) {
+            const shapeType = obj.shape ? obj.shape.toLowerCase() : (obj.Sphere ? "sphere" : obj.Triangle ? "triangle" : "");
+            const data = obj.shape ? obj : (obj.Sphere || obj.Triangle);
+
+            if (shapeType === "sphere") {
+                const center = { x: data.center[0], y: data.center[1], z: data.center[2] };
+                const radius = data.radius;
+                const color = extractMaterialColor(data.material);
+                
+                const latBands = radius > 10 ? 18 : 10;
+                const longBands = radius > 10 ? 28 : 16;
+
+                for (let lat = 0; lat < latBands; lat++) {
+                    const latAngle1 = (lat / latBands) * Math.PI - Math.PI / 2;
+                    const latAngle2 = ((lat + 1) / latBands) * Math.PI - Math.PI / 2;
+
+                    const y1 = center.y + radius * Math.sin(latAngle1);
+                    const r1 = radius * Math.cos(latAngle1);
+                    const y2 = center.y + radius * Math.sin(latAngle2);
+                    const r2 = radius * Math.cos(latAngle2);
+
+                    for (let lon = 0; lon < longBands; lon++) {
+                        const lonAngle1 = (lon / longBands) * 2 * Math.PI;
+                        const lonAngle2 = ((lon + 1) / longBands) * 2 * Math.PI;
+
+                        const pt1 = { x: center.x + r1 * Math.cos(lonAngle1), y: y1, z: center.z + r1 * Math.sin(lonAngle1) };
+                        const pt2 = { x: center.x + r1 * Math.cos(lonAngle2), y: y1, z: center.z + r1 * Math.sin(lonAngle2) };
+                        const pt3 = { x: center.x + r2 * Math.cos(lonAngle2), y: y2, z: center.z + r2 * Math.sin(lonAngle2) };
+                        const pt4 = { x: center.x + r2 * Math.cos(lonAngle1), y: y2, z: center.z + r2 * Math.sin(lonAngle1) };
+
+                        const faceCenter = { x: (pt1.x + pt3.x) / 2, y: (pt1.y + pt3.y) / 2, z: (pt1.z + pt3.z) / 2 };
+                        const normal = vecNormalize(vecSubtract(faceCenter, center));
+                        const viewDir = vecNormalize(vecSubtract(faceCenter, lookfrom));
+
+                        if (vecDot(normal, viewDir) >= 0) continue; 
+
+                        const p1 = project3DPoint(pt1);
+                        const p2 = project3DPoint(pt2);
+                        const p3 = project3DPoint(pt3);
+                        const p4 = project3DPoint(pt4);
+
+                        if (p1.depth > 0 || p2.depth > 0 || p3.depth > 0 || p4.depth > 0) {
+                            const distToCam = Math.sqrt(
+                                Math.pow(faceCenter.x - lookfrom.x, 2) +
+                                Math.pow(faceCenter.y - lookfrom.y, 2) +
+                                Math.pow(faceCenter.z - lookfrom.z, 2)
+                            );
+
+                            const cosTheta = Math.max(0.25, vecDot(normal, lightDir));
+                            renderQueue.push({ dist: distToCam, points: [p1, p2, p3, p4], color: color, brightness: cosTheta });
+                        }
+                    }
+                }
+            } else if (shapeType === "triangle") {
+                const pt1 = { x: data.v0[0], y: data.v0[1], z: data.v0[2] };
+                const pt2 = { x: data.v1[0], y: data.v1[1], z: data.v1[2] };
+                const pt3 = { x: data.v2[0], y: data.v2[1], z: data.v2[2] };
+
+                const edge1 = vecSubtract(pt2, pt1);
+                const edge2 = vecSubtract(pt3, pt1);
+                const normal = vecNormalize(vecCross(edge1, edge2));
+
+                const faceCenter = { x: (pt1.x + pt2.x + pt3.x) / 3, y: (pt1.y + pt2.y + pt3.y) / 3, z: (pt1.z + pt2.z + pt3.z) / 3 };
+                const viewDir = vecNormalize(vecSubtract(faceCenter, lookfrom));
+
+                if (vecDot(normal, viewDir) >= 0) continue;
+
+                const p1 = project3DPoint(pt1);
+                const p2 = project3DPoint(pt2);
+                const p3 = project3DPoint(pt3);
+
+                if (p1.depth > 0 || p2.depth > 0 || p3.depth > 0) {
+                    const distToCam = Math.sqrt(
+                        Math.pow(faceCenter.x - lookfrom.x, 2) +
+                        Math.pow(faceCenter.y - lookfrom.y, 2) +
+                        Math.pow(faceCenter.z - lookfrom.z, 2)
+                    );
+
+                    const cosTheta = Math.max(0.25, Math.abs(vecDot(normal, lightDir)));
+                    renderQueue.push({ dist: distToCam, points: [p1, p2, p3], color: extractMaterialColor(data.material), brightness: cosTheta });
+                }
+            }
+        }
+
+        renderQueue.sort((a, b) => b.dist - a.dist);
+
+        for (const item of renderQueue) {
+            pCtx.beginPath();
+            pCtx.moveTo(item.points[0].x, item.points[0].y);
+            for (let i = 1; i < item.points.length; i++) pCtx.lineTo(item.points[i].x, item.points[i].y);
+            pCtx.closePath();
+
+            const r = Math.floor(item.color[0] * item.brightness);
+            const g = Math.floor(item.color[1] * item.brightness);
+            const b = Math.floor(item.color[2] * item.brightness);
+            pCtx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+            pCtx.fill();
+            pCtx.strokeStyle = `rgba(${item.color[0]}, ${item.color[1]}, ${item.color[2]}, 0.3)`;
+            pCtx.lineWidth = 0.5;
+            pCtx.stroke();
+        }
+    }
+
+    async function sendCameraUpdate() {
+        drawWireframePreview();
+        try {
+            await fetch(`${host}/api/camera`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    lookfrom: [parseFloat(currentX), parseFloat(currentY), parseFloat(currentZ)],
+                    vfov: parseFloat(currentFov),
+                    samples: parseInt(samplesPerPixel)
+                })
+            });
+        } catch(e) { console.error("Failed updating parameters", e); }
+    }
+
+    function setupLinkedInputs(sliderId, numId, valueGetter, valueSetter) {
+        const slider = document.getElementById(sliderId);
+        const num = document.getElementById(numId);
+
+        slider.addEventListener('input', (e) => {
+            num.value = e.target.value;
+            valueSetter(e.target.value);
+            sendCameraUpdate();
+        });
+
+        num.addEventListener('input', (e) => {
+            if (e.target.value !== "") {
+                slider.value = e.target.value;
+                valueSetter(e.target.value);
+                sendCameraUpdate();
+            }
+        });
+    }
+
+    setupLinkedInputs('camXSlider', 'camXNum', () => currentX, (v) => currentX = v);
+    setupLinkedInputs('camYSlider', 'camYNum', () => currentY, (v) => currentY = v);
+    setupLinkedInputs('camZSlider', 'camZNum', () => currentZ, (v) => currentZ = v);
+    setupLinkedInputs('camFovSlider', 'camFovNum', () => currentFov, (v) => currentFov = v);
+    setupLinkedInputs('samplesSlider', 'samplesNum', () => samplesPerPixel, (v) => samplesPerPixel = v);
+
+    async function updateDashboard() {
+        try {
+            const statsRes = await fetch(`${host}/api/stats`);
+            const stats = await statsRes.json();
+            
+            document.getElementById('progressTxt').innerText = `${stats.progress.toFixed(1)}%`;
+            document.getElementById('progressBar').style.width = `${stats.progress}%`;
+            document.getElementById('chunksTxt').innerText = `${stats.completed} / ${stats.total}`;
+            document.getElementById('totalTimeTxt').innerText = `${(stats.total_time_ms / 1000).toFixed(2)}s`;
+            document.getElementById('avgTimeTxt').innerText = `${stats.avg_chunk_time_ms.toFixed(0)}ms`;
+            
+            const badge = document.getElementById('statusBadge');
+            if (stats.completed === stats.total && stats.total > 0) {
+                badge.innerText = 'Finished';
+                badge.style.color = '#04d361';
+                badge.style.borderColor = 'rgba(4,211,97,0.3)';
+                badge.style.background = 'rgba(4,211,97,0.15)';
+            } else if (stats.completed > 0) {
+                badge.innerText = 'Rendering';
+                badge.style.color = '#00bfff';
+                badge.style.borderColor = 'rgba(0,191,255,0.3)';
+                badge.style.background = 'rgba(0,191,255,0.15)';
+            }
+
+            const imgRes = await fetch(`${host}/api/image`);
+            const arrayBuffer = await imgRes.arrayBuffer();
+            const u8Array = new Uint8Array(arrayBuffer);
+            
+            let srcIdx = 0, destIdx = 0;
+            while(srcIdx < u8Array.length) {
+                imgData.data[destIdx]     = u8Array[srcIdx];
+                imgData.data[destIdx + 1] = u8Array[srcIdx + 1];
+                imgData.data[destIdx + 2] = u8Array[srcIdx + 2];
+                imgData.data[destIdx + 3] = 255; 
+                srcIdx += 3;
+                destIdx += 4;
+            }
+            ctx.putImageData(imgData, 0, 0);
+
+        } catch (err) { console.error("Dashboard poll error:", err); }
+    }
+
+    fetchScene();
+    setInterval(updateDashboard, 250);
+
+    async function controlCluster(action) {
+        try {
+            await fetch(`${host}/api/${action}`, { method: 'POST' });
+        } catch (e) {
+            console.error(`Failed to ${action} render:`, e);
+        }
+    }
+</script>
+</body>
+</html>

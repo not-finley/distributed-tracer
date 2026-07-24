@@ -1,6 +1,6 @@
 use glam::Vec3;
 use serde::{Serialize, Deserialize};
-use crate::scene::{Ray, Sphere, Material, HitRecord, hit_world};
+use crate::scene::{Ray, Material, HitRecord, hit_world, Hittable, Sphere, Triangle, SceneObject, SceneMaterial};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct RenderChunk {
@@ -16,6 +16,7 @@ pub struct RenderChunk {
     pub camera_lookat: Vec3,
     pub camera_vfov: f32,
     pub samples: u32,
+    pub scene: Vec<SceneObject>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -84,7 +85,7 @@ fn scatter(ray: &Ray, rec: &HitRecord) -> Option<(Vec3, Ray)> {
     }
 }
 
-fn ray_color(ray: &Ray, world: &[Sphere], depth: i32) -> Vec3 {
+fn ray_color(ray: &Ray, world: &[Box<dyn Hittable>], depth: i32) -> Vec3 {
     if depth <= 0 {
         return Vec3::ZERO;
     }
@@ -99,6 +100,14 @@ fn ray_color(ray: &Ray, world: &[Sphere], depth: i32) -> Vec3 {
     let unit_direction = ray.direction.normalize();
     let t = 0.5 * (unit_direction.y + 1.0);
     (1.0 - t) * Vec3::new(1.0, 1.0, 1.0) + t * Vec3::new(0.5, 0.7, 1.0)
+}
+
+fn convert_material(mat: &SceneMaterial) -> Material {
+    match mat {
+        SceneMaterial::Matte { albedo } => Material::Matte { albedo: Vec3::from_array(*albedo) },
+        SceneMaterial::Metal { albedo, fuzz } => Material::Metal { albedo: Vec3::from_array(*albedo), fuzz: *fuzz },
+        SceneMaterial::Glass { index_of_refraction } => Material::Glass { index_of_refraction: *index_of_refraction },
+    }
 }
 
 pub fn render_chunk(chunk: &RenderChunk) -> ChunkResult {
@@ -129,12 +138,22 @@ pub fn render_chunk(chunk: &RenderChunk) -> ChunkResult {
     let vertical = viewport_height * v_axis;
     let lower_left_corner = lookfrom - horizontal / 2.0 - vertical / 2.0 - w;
 
-    let world = vec![
-        Sphere::new(Vec3::new(0.0, -100.5, -1.0), 100.0, Material::Matte { albedo: Vec3::new(0.8, 0.8, 0.0) }),
-        Sphere::new(Vec3::new(0.0, 0.0, -1.0), 0.5, Material::Matte { albedo: Vec3::new(0.7, 0.3, 0.3) }),
-        Sphere::new(Vec3::new(-1.0, 0.0, -1.0), 0.5, Material::Glass { index_of_refraction: 1.5 }),
-        Sphere::new(Vec3::new(1.0, 0.0, -1.0), 0.5, Material::Metal { albedo: Vec3::new(0.8, 0.6, 0.2), fuzz: 0.0 }),
-    ];
+    let mut world: Vec<Box<dyn Hittable>> = Vec::new();
+    for obj in &chunk.scene {
+        match obj {
+            SceneObject::Sphere { center, radius, material } => {
+                world.push(Box::new(Sphere::new(Vec3::from_array(*center), *radius, convert_material(material))));
+            }
+            SceneObject::Triangle { v0, v1, v2, material } => {
+                world.push(Box::new(Triangle {
+                    v0: Vec3::from_array(*v0),
+                    v1: Vec3::from_array(*v1),
+                    v2: Vec3::from_array(*v2),
+                    material: convert_material(material),
+                }));
+            }
+        }
+    }
 
     // Core Ray Tracing Loop
     for y in 0..height {

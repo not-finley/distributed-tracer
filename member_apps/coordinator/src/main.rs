@@ -1,9 +1,10 @@
 use axum::{routing::{get, post}, Json, Router, Extension};
 use std::sync::{Arc, Mutex};
 use tower_http::cors::CorsLayer;
-use tracer::{RenderChunk, ChunkResult};
+use tracer::{ChunkResult, RenderChunk, scene::SceneObject};
 use std::time::Instant;
 use glam::Vec3;
+use serde::Deserialize;
 
 struct AppState {
     render_id: usize,
@@ -11,6 +12,7 @@ struct AppState {
     image_buffer: Vec<u8>, 
     width: u32,
     height: u32,
+    chunk_size: u32,
     total_chunks: usize,    
     completed_chunks: usize,  
     rendering_active: bool,
@@ -21,6 +23,42 @@ struct AppState {
     camera_lookat: Vec3,
     camera_vfov: f32,
     samples: u32,
+    scene: Vec<SceneObject>,
+}
+
+impl AppState {
+    fn rebuild_tasks(&mut self) {
+        self.render_id += 1;
+        self.task_queue.clear();
+        self.completed_chunks = 0;
+        self.total_worker_time_ms = 0;
+        self.start_time = None;
+        self.end_time = None;
+        self.image_buffer = vec![0; (self.width * self.height * 3) as usize];
+
+        let mut id = 0;
+        for y in (0..self.height).step_by(self.chunk_size as usize) {
+            for x in (0..self.width).step_by(self.chunk_size as usize) {
+                self.task_queue.push(RenderChunk {
+                    id,
+                    render_id: self.render_id,
+                    start_x: x,
+                    start_y: y,
+                    width: std::cmp::min(self.chunk_size, self.width - x),
+                    height: std::cmp::min(self.chunk_size, self.height - y),
+                    total_width: self.width,
+                    total_height: self.height,
+                    camera_lookfrom: self.camera_lookfrom,
+                    camera_lookat: self.camera_lookat,
+                    camera_vfov: self.camera_vfov,
+                    samples: self.samples,
+                    scene: self.scene.clone(),
+                });
+                id += 1;
+            }
+        }
+        self.total_chunks = self.task_queue.len();
+    }
 }
 
 #[tokio::main]
@@ -28,44 +66,39 @@ async fn main() {
     let width = 800;
     let height = 600;
     let chunk_size = 32;
-    
-    let mut task_queue = Vec::new();
-    let mut id = 0;
-    let render_id = 0;
 
     let initial_lookfrom = Vec3::new(0.0, 0.0, 0.0);
     let initial_lookat = Vec3::new(0.0, 0.0, -1.0);
     let initial_vfov = 40.0;
     let initial_samples = 15;
+
+    let initial_scene = vec![
+        SceneObject::Sphere {
+            center: [0.0, -100.5, -1.0],
+            radius: 100.0,
+            material: tracer::scene::SceneMaterial::Matte { albedo: [0.8, 0.8, 0.0] },
+        },
+        SceneObject::Sphere {
+            center: [0.0, 0.0, -1.0],
+            radius: 0.5,
+            material: tracer::scene::SceneMaterial::Matte { albedo: [0.7, 0.3, 0.3] },
+        },
+        SceneObject::Triangle {
+            v0: [-0.5, 0.5, -1.0],
+            v1: [0.5, 0.5, -1.0],
+            v2: [0.0, 1.5, -1.0],
+            material: tracer::scene::SceneMaterial::Matte { albedo: [0.2, 0.5, 0.8] },
+        },
+    ];
     
-    // Generate the grid of chunks
-    for y in (0..height).step_by(chunk_size) {
-        for x in (0..width).step_by(chunk_size) {
-            task_queue.push(RenderChunk {
-                id,
-                render_id,
-                start_x: x,
-                start_y: y,
-                width: std::cmp::min(chunk_size as u32, width - x),
-                height: std::cmp::min(chunk_size as u32, height - y),
-                total_width: width,
-                total_height: height,
-                camera_lookfrom: initial_lookfrom,
-                camera_lookat: initial_lookat,
-                camera_vfov: initial_vfov,
-                samples: initial_samples,
-            });
-            id += 1;
-        }
-    }
-    let total_chunks = task_queue.len();
-    let state = Arc::new(Mutex::new(AppState {
-        render_id,
-        task_queue,
+    let mut app_state = AppState {
+        render_id: 0,
+        task_queue: Vec::new(),
         image_buffer: vec![0; (width * height * 3) as usize],
         width,
         height,
-        total_chunks,
+        chunk_size,
+        total_chunks: 0,
         completed_chunks: 0,
         rendering_active: false,
         start_time: None,
@@ -75,7 +108,11 @@ async fn main() {
         camera_lookat: initial_lookat,
         camera_vfov: initial_vfov,
         samples: initial_samples,
-    }));
+        scene: initial_scene,
+    };
+
+    app_state.rebuild_tasks();
+    let state = Arc::new(Mutex::new(app_state));
 
     let app = Router::new()
         .route("/api/request-task", get(get_task))
@@ -85,11 +122,12 @@ async fn main() {
         .route("/api/start", post(start_render))
         .route("/api/pause", post(pause_render)) 
         .route("/api/camera", post(update_camera))
+        .route("/api/scene", get(get_scene).post(update_scene))
         .layer(CorsLayer::permissive())
         .layer(Extension(state));
 
     let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();
-    println!("Coordinator live on port 3000! Chunks generated: {}", id);
+    println!("Coordinator live on port 3000!");
     axum::serve(listener, app).await.unwrap();
 }
 
@@ -103,15 +141,7 @@ async fn get_task(Extension(state): Extension<Arc<Mutex<AppState>>>) -> Json<Opt
         state.start_time = Some(Instant::now());
     }
     
-    if let Some(mut chunk) = state.task_queue.pop() {
-        chunk.camera_lookfrom = state.camera_lookfrom;
-        chunk.camera_lookat = state.camera_lookat;
-        chunk.camera_vfov = state.camera_vfov;
-        chunk.samples = state.samples;
-        Json(Some(chunk))
-    } else {
-        Json(None)
-    }
+    Json(state.task_queue.pop())
 }
 
 async fn submit_task(
@@ -124,13 +154,7 @@ async fn submit_task(
         return Json("STALE_IGNORE".to_string());
     }
 
-    // Look up the chunk from your state configuration or use data sent back
-    // Assuming you add matching structural fields or find the task by ID:
-    // For now, let's look up the chunk dimensions from the original task if needed,
-    // or pass start_x/start_y directly in ChunkResult. 
-    // To keep it simple, look it up by ID:
-    
-    let chunk_size = 32; // Must match your new allocation size
+    let chunk_size = state.chunk_size;
     let chunks_per_row = (state.width + chunk_size - 1) / chunk_size;
     let chunk_x = (result.chunk_id as u32 % chunks_per_row) * chunk_size;
     let chunk_y = (result.chunk_id as u32 / chunks_per_row) * chunk_size;
@@ -164,16 +188,12 @@ async fn submit_task(
     Json("OK".to_string())
 }
 
-// Serve the raw pixel bytes back to the frontend
 async fn get_image(Extension(state): Extension<Arc<Mutex<AppState>>>) -> Vec<u8> {
     let state = state.lock().unwrap();
     state.image_buffer.clone()
 }
 
-
-use serde::Serialize;
-
-#[derive(Serialize)]
+#[derive(serde::Serialize)]
 struct ClusterStats {
     progress: f32,
     completed: usize,
@@ -184,9 +204,12 @@ struct ClusterStats {
 
 async fn get_stats(Extension(state): Extension<Arc<Mutex<AppState>>>) -> Json<ClusterStats> {
     let state = state.lock().unwrap();
-    let progress = (state.completed_chunks as f32 / state.total_chunks as f32) * 100.0;
+    let progress = if state.total_chunks > 0 {
+        (state.completed_chunks as f32 / state.total_chunks as f32) * 100.0
+    } else {
+        0.0
+    };
     
-    // Calculate total layout duration
     let total_time_ms = match (state.start_time, state.end_time) {
         (Some(start), Some(end)) => end.duration_since(start).as_millis() as u64,
         (Some(start), None) => start.elapsed().as_millis() as u64,
@@ -220,12 +243,11 @@ async fn pause_render(Extension(state): Extension<Arc<Mutex<AppState>>>) -> Json
     Json("Paused".to_string())
 }
 
-// Update the deserialization payload to catch the frontend parameters
-#[derive(serde::Deserialize)]
+#[derive(Deserialize)]
 struct CameraPayload {
     lookfrom: [f32; 3],
     vfov: f32,
-    samples: u32, // Matches the frontend JSON payload
+    samples: u32,
 }
 
 async fn update_camera(
@@ -233,48 +255,26 @@ async fn update_camera(
     Json(payload): Json<CameraPayload>
 ) -> Json<String> {
     let mut state = state.lock().unwrap();
-    
-    state.camera_lookfrom = Vec3::from_array(payload.lookfrom);
-    state.camera_vfov = payload.vfov; 
-    state.samples = payload.samples; // Update core state sample rate
-    
-    state.completed_chunks = 0;
-    state.render_id += 1;
-    state.start_time = None;
-    state.end_time = None;
-    state.total_worker_time_ms = 0;
+    state.camera_lookfrom = Vec3::from_slice(&payload.lookfrom);
+    state.camera_vfov = payload.vfov;
+    state.samples = payload.samples;
+    state.rebuild_tasks();
+    state.rendering_active = true;
+    Json("Camera updated".to_string())
+}
 
-    let width = state.width;
-    let height = state.height;
-    let lookfrom = state.camera_lookfrom;
-    let lookat = state.camera_lookat;
-    let vfov = state.camera_vfov;
-    let samples = state.samples;
+async fn get_scene(Extension(state): Extension<Arc<Mutex<AppState>>>) -> Json<Vec<SceneObject>> {
+    let state = state.lock().unwrap();
+    Json(state.scene.clone())
+}
 
-    let current_render_id = state.render_id;
-    let chunk_size = 32;
-
-    state.task_queue.clear();
-    let mut id = 0;
-    for y in (0..height).step_by(chunk_size) {
-        for x in (0..width).step_by(chunk_size) {
-            state.task_queue.push(RenderChunk {
-                id,
-                render_id: current_render_id,
-                start_x: x,
-                start_y: y,
-                width: std::cmp::min(chunk_size as u32, width - x),
-                height: std::cmp::min(chunk_size as u32, height - y),
-                total_width: width,
-                total_height: height,
-                camera_lookfrom: lookfrom,
-                camera_lookat: lookat,
-                camera_vfov: vfov,
-                samples,
-            });
-            id += 1;
-        }
-    }
-    
-    Json("Camera and Sample parameters updated".to_string())
+async fn update_scene(
+    Extension(state): Extension<Arc<Mutex<AppState>>>,
+    Json(new_scene): Json<Vec<SceneObject>>
+) -> Json<String> {
+    let mut state = state.lock().unwrap();
+    state.scene = new_scene;
+    state.rebuild_tasks();
+    state.rendering_active = true;
+    Json("Scene updated".to_string())
 }
